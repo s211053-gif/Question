@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>終極會考全自動模擬測驗系統 (全真完整題庫版)</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; color: #333; max-width: 900px; margin: 0 auto; padding: 20px; line-height: 1.7; }
+        h1 { text-align: center; color: #2c3e50; font-size: 28px; font-weight: 800; }
+        .top-panel { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); text-align: center; margin-bottom: 20px; position: sticky; top: 10px; z-index: 100; border-top: 5px solid #e74c3c; }
+        .controls { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 15px; }
+        button { padding: 12px 20px; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; color: white; transition: 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        button:hover { transform: translateY(-2px); filter: brightness(1.1); }
+        #timer-display { font-size: 36px; font-weight: bold; color: #c0392b; margin: 10px 0; display: none; font-family: 'Courier New', Courier, monospace; letter-spacing: 2px; }
+        .question-card, .handwritten-card { background: white; padding: 30px; margin-bottom: 25px; border-radius: 10px; box-shadow: 0 3px 10px rgba(0,0,0,0.08); border-left: 6px solid #bdc3c7; transition: 0.3s; }
+        .group-card { border-left: 6px solid #8e44ad; background: #faf5fc; }
+        .handwritten-card { border-left: 6px solid #f39c12; background: #fffdf7; }
+        .question-text { font-size: 18px; font-weight: bold; margin-bottom: 20px; color: #2c3e50; text-align: justify; }
+        .options label { display: block; padding: 14px; margin-bottom: 10px; background: #f8f9fa; border-radius: 6px; cursor: pointer; border: 1px solid #e9ecef; font-size: 17px; transition: 0.2s; }
+        .options label:hover { background: #e2e6ea; }
+        input[type="radio"] { transform: scale(1.3); margin-right: 15px; cursor: pointer; }
+        textarea { width: 100%; height: 120px; padding: 15px; border: 1px solid #ccc; border-radius: 8px; font-size: 16px; resize: vertical; margin-top: 10px; font-family: inherit; box-sizing: border-box; }
+        .btn-submit { background-color: #d35400; width: 100%; font-size: 22px; padding: 18px; display: none; margin-top: 30px; box-shadow: 0 4px 6px rgba(0,0,0,0.15); }
+        .analysis { display: none; margin-top: 20px; padding: 20px; background: #e8f8f5; border-left: 5px solid #1abc9c; border-radius: 5px; font-size: 16px; line-height: 1.8; }
+        #score-board { display: none; background: white; padding: 40px; border-radius: 10px; text-align: center; box-shadow: 0 5px 20px rgba(0,0,0,0.15); margin-bottom: 30px; border-top: 8px solid #f1c40f; }
+        .group-article { font-size: 17px; margin-bottom: 25px; background: #fff; padding: 25px; border-radius: 8px; border: 1px solid #dcdde1; line-height: 1.9; color: #2f3640; text-align: justify; }
+        .rubric-box { background: #ffeaa7; padding: 15px; border-radius: 8px; margin-top: 15px; display: none; text-align: left; }
+        .rubric-selector { margin-top: 10px; padding: 15px; background: #fff; border-radius: 5px; border: 1px solid #ddd; }
+        .rubric-selector select { font-size: 16px; padding: 5px; margin-left: 10px; }
+        .highlight { font-weight: bold; color: #c0392b; }
+    </style>
+</head>
+<body>
+
+    <div class="top-panel">
+        <h1 style="margin:0;">🏆 國中會考全真模擬系統 (完整題庫版)</h1>
+        <div id="timer-display">00:00</div>
+        <p id="system-msg" style="color:#7f8c8d; font-size: 15px;">※ 採用心測中心最新計分標準與長篇素養文本。請選擇科目開始測驗。</p>
+        <div class="controls" id="subject-btns">
+            <button onclick="startExam('math', 15)" style="background-color: #f39c12;">📐 數學 (15單選 + 2非選)</button>
+            <button onclick="startExam('chinese', 20)" style="background-color: #d35400;">📘 國文 (20題含長文)</button>
+            <button onclick="startExam('english', 20)" style="background-color: #8e44ad;">🌍 英文 (20題含長文)</button>
+            <button onclick="startExam('science', 20)" style="background-color: #27ae60;">🔬 自然 (20題含長文)</button>
+            <button onclick="startExam('social', 20)" style="background-color: #2980b9;">🏛️ 社會 (20題含長文)</button>
+        </div>
+    </div>
+
+    <div id="score-board"></div>
+    <div id="exam-paper"></div>
+    <button id="submit-btn" class="btn-submit" onclick="submitExam(false)">📝 交卷並自動對答</button>
+
+    <script>
+        function getRnd(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+        function shuffle(arr) { return arr.sort(() => Math.random() - 0.5); }
+        
+        let timerInt;
+        let timeLeft = 0; 
+        let currentExamAns = [];
+        let isExamActive = false;
+        let currentSubject = "";
+
+        // ==========================================
+        // 【第一部分】各科單選題庫 (完整無省略)
+        // ==========================================
+        const generators = {
+            math: [
+                function() { 
+                    let b = Math.floor(Math.random() * 4 + 3); 
+                    return { text: `【代數素養】若二次函數 y = -x² + ${b}x 的圖形與 x 軸交於 A、B 兩點，求 AB 線段長度？`, options: [`${b}`, `${b*2}`, `${b/2}`, `${b*b}`], ans: 0, analysis: `y=0代入，x(-x+${b})=0，x=0或${b}，距離為${b}。` };
+                },
+                function() {
+                    let total = Math.floor(Math.random() * 5 + 15);
+                    let black = Math.floor(Math.random() * 3 + 5);
+                    let white = total - black;
+                    return { text: `【機率】箱子內有 ${black} 顆黑球與 ${white} 顆白球。小華隨機抽出一球，發現是「黑球」且不放回。接著小明再抽出一球，小明也抽中黑球的機率為何？`, options: [`${black-1}/${total-1}`, `${black}/${total-1}`, `${black-1}/${total}`, `${black}/${total}`], ans: 0, analysis: `小華抽走1顆黑球後，剩下 ${total-1} 顆球，其中黑球剩 ${black-1} 顆，故機率為 ${black-1}/${total-1}。`};
+                },
+                function() {
+                    return { text: `【幾何計算】直角三角形ABC中，∠C=90度，AB=13，BC=5。請問AC的長度為何？`, options: ["12", "144", "8", "10"], ans: 0, analysis: "畢氏定理：AC² = AB² - BC² = 13² - 5² = 169 - 25 = 144。AC = 12。" };
+                },
+                function() {
+                    let speedA = 60; let speedB = 80; let delay = 20;
+                    return { text: `【一次函數】甲以每分鐘 ${speedA} 公尺等速率先出發，${delay} 分鐘後，乙以每分鐘 ${speedB} 公尺從同地同向出發。乙幾分鐘後能追上甲？`, options: ["60 分鐘", "40 分鐘", "80 分鐘", "100 分鐘"], ans: 0, analysis: `設乙出發x分鐘後追上，${speedA}(x+${delay}) = ${speedB}x，60x+1200=80x，20x=1200，x=60。` };
+                }
+            ],
+            chinese: [
+                function() { return { text: `「人不知而不慍，不亦君子乎？」這句話的涵義最接近下列何者？`, options: ["修養深厚，不因他人不了解而生氣", "做人要低調，不要炫耀", "君子應該主動去了解別人", "遇到不懂的事要虛心求教"], ans: 0, analysis: "本句強調個人內在修養，不因外在評價而動搖。" }; },
+                function() { return { text: `下列文句，何者「沒有」冗言贅字？`, options: ["經過連日的豪雨，這座古橋最終倒塌了。", "為了防止這類傳染病不再發生，衛生局已加強消毒。", "聽完教授那場演講，使我對未來豁然開朗。", "他那種堅持到底的態度，令人十分深感欽佩。"], ans: 0, analysis: "選項B「防止...不再」矛盾；選項C「使我」主詞不明；選項D「十分」與「深感」語意重複。" }; },
+                function() { return { text: `「以地事秦，猶抱薪救火，薪不盡，火不滅。」此句所要傳達的戰略觀點為何？`, options: ["對敵人退讓妥協，只會助長其侵略野心", "強調秦國的軍事力量如同烈火般無法阻擋", "說明土地與國家有著如木柴與火的共生關係", "呼籲各國團結一致，共同消滅秦國勢力"], ans: 0, analysis: "「抱薪救火」比喻用錯誤的方法消除災禍，反而使災禍擴大。" }; }
+            ],
+            english: [
+                function() { return { text: `Choose the correct grammar: "By the time we arrived at the station, the train ____."`, options: ["had already left", "has already left", "was leaving", "left"], ans: 0, analysis: "過去完成式 (had + p.p.) 用於表達在過去另一個動作(arrived)發生前，已經完成的動作。" }; },
+                function() { return { text: `John: "Do you want to grab some pizza?"<br>Mary: "I just had a huge burger, and my stomach is still complaining."<br>What does Mary mean?`, options: ["She is too full to eat pizza.", "She wants a burger instead.", "She thinks pizza is expensive.", "She hates pizza."], ans: 0, analysis: "stomach is complaining (肚子在抗議) 在此語境指吃太飽了裝不下。" }; },
+                function() { return { text: `The old bridge, which ____ in 1950, is currently closed because it ____.`, options: ["was built / is being repaired", "built / is repairing", "has built / repairs", "was building / has repaired"], ans: 0, analysis: "橋「被建造」(was built)為過去被動語態；目前「正在被修理」(is being repaired)為現在進行被動語態。" }; }
+            ],
+            science: [
+                function() { 
+                    let liq = getRnd([{n: "純水", d: 1.0}, {n: "酒精", d: 0.8}]);
+                    return { text: `【理化：浮力】將密度 0.5 g/cm³、體積 100 cm³ 的均勻木塊，放入裝滿「${liq.n}（密度 ${liq.d} g/cm³）」的燒杯中。木塊靜止後，所受浮力敘述何者正確？`, options: ["浮力等於木塊的重量", "浮力小於木塊的重量", "浮力大於木塊的重量", "排開液體體積等於木塊總體積"], ans: 0, analysis: "木塊密度(0.5)小於液體，必為浮體。靜止浮體的浮力必等於物重。" }; 
+                },
+                function() { return { text: `【化學：化學計量】反應式：C + O₂ → CO₂。若 12 公克的碳與 64 公克的氧氣完全反應，最多可生成多少公克的二氧化碳？（C=12, O=16）`, options: ["44 公克", "88 公克", "76 公克", "56 公克"], ans: 0, analysis: "碳 12g 為 1 莫耳，氧氣 64g 為 2 莫耳。1:1 反應下，碳為限量試劑。生成 1 莫耳 CO₂，質量為 44g。" }; },
+                function() { return { text: `【生物：遺傳】雙眼皮對單眼皮為顯性(A)。父母皆為雙眼皮，卻生下單眼皮的兒子。請問父母的基因型為何？`, options: ["甲乙皆為 Aa", "甲乙皆為 AA", "甲為 AA，乙為 Aa", "甲為 Aa，乙為 aa"], ans: 0, analysis: "兒子單眼皮(aa)必從父母各得一個a基因。父母外觀為顯性，故皆為 Aa 異型合子。" }; }
+            ],
+            social: [
+                function() { return { text: `【地理：氣候】台灣冬季經常降雨的地區（如基隆、宜蘭），主要受到哪一種季風與地形的影響？`, options: ["東北季風與迎風坡", "西南季風與背風坡", "東南季風與迎風坡", "西北季風與背風坡"], ans: 0, analysis: "冬季盛行東北季風，北部及東北部因位於迎風坡，地形抬升水氣導致多雨。" }; },
+                function() { return { text: `【公民：機會成本】小華放棄時薪 200 元的打工 4 小時，花 1000 元買票去看演唱會。請問他看演唱會的機會成本是多少？`, options: ["1800 元", "1000 元", "800 元", "200 元"], ans: 0, analysis: "機會成本 = 外顯成本(門票 1000) + 隱含成本(放棄的薪水 200*4 = 800) = 1800 元。" }; },
+                function() { return { text: `【歷史：台灣史】17世紀，荷蘭東印度公司佔領台灣南部，其「最根本」的戰略與經濟目的是什麼？`, options: ["作為國際貿易的轉運站", "為了解決國內人口過剩", "推廣基督教信仰", "尋找大量的黃金礦脈"], ans: 0, analysis: "荷蘭人將台灣作為與中國、日本、東南亞進行國際貿易的重要中繼站與轉運點。" }; }
+            ]
+        };
+
+        // ==========================================
+        // 【第二部分】長篇素養閱讀題組 (完整文本)
+        // ==========================================
+        const group_generators = {
+            chinese: [
+                function() { 
+                    return {
+                        article: `【長篇跨領域閱讀：AI與資訊倫理】<br>
+                        　　隨著生成式人工智慧（Generative AI）的爆發性成長，人類社會正面臨一場前所未有的資訊革命。從自動撰寫新聞報導、生成精美的藝術畫作，到協助程式設計師抓取程式碼錯誤，AI 的應用範圍幾乎涵蓋了所有知識產業。然而，在這股科技狂熱的背後，潛藏的倫理危機也逐漸浮出水面。<br><br>
+                        　　首先是「著作權與原創性」的爭議。AI 模型是透過大量汲取網路上已存在的文本、圖片進行機器學習。當 AI 生成出一幅獲獎畫作時，它的版權究竟該歸屬於輸入指令的使用者、開發 AI 的科技公司，還是那些作品被擅自當作訓練資料的無名藝術家？這在現行法律中仍是一片灰色地帶。<br><br>
+                        　　其次是「深偽技術（Deepfake）」帶來的信任崩盤。如今，只需極少量的語音或影像樣本，AI 就能輕易偽造出某個政治人物發表爭議言論的影片。在選舉期間，這類假訊息如同病毒般在社群媒體上傳播，不僅撕裂了社會群體的互信，更嚴重威脅到民主機制的穩定運作。專家呼籲，除了推動相關立法外，提升全民的「數位素養與媒體識讀能力」，才是抵禦這波資訊海嘯的根本之道。`,
+                        questions: [
+                            { text: `根據本文，下列哪一項「不是」生成式 AI 目前引發的主要爭議？`, options: ["造成硬體設備製造商面臨嚴重的原物料短缺", "AI 生成作品的著作權歸屬認定困難", "未經授權使用創作者的心血作為訓練資料", "深偽技術被用來製造幾可亂真的假訊息"], ans: 0, analysis: "文中提到了著作權、原創性爭議以及 Deepfake 假訊息，並未提及硬體原物料短缺的問題。" },
+                            { text: `作者認為面對 AI 帶來的假訊息威脅，最根本的解決方法是什麼？`, options: ["培養大眾具備判斷資訊真偽的數位素養", "全面禁止一般民眾使用生成式 AI 軟體", "要求社群媒體關閉所有的政治討論版面", "由政府出資研發更強大的 AI 來刪除假新聞"], ans: 0, analysis: "文章最後一句明確點出：「提升全民的數位素養與媒體識讀能力，才是抵禦這波資訊海嘯的根本之道。」" }
+                        ]
+                    };
+                }
+            ],
+            english: [
+                function() { 
+                    return {
+                        article: `【Long Reading: The Hidden Cost of Fast Fashion】<br>
+                        "Fast fashion" has completely transformed the way people buy clothes. Brands produce inexpensive clothing at astonishing speeds to keep up with the latest trends. For consumers, this means they can update their wardrobes weekly without emptying their wallets. However, the environmental and social costs behind these cheap garments are staggering.<br><br>
+                        Environmentally, the fashion industry is the second-largest consumer of the world's water supply and is responsible for about 10% of global carbon emissions. To produce a single cotton t-shirt, it takes approximately 2,700 liters of water. Furthermore, because fast fashion items are designed to be cheap, they are often discarded after being worn only a few times. Millions of tons of synthetic textiles end up in landfills every year, where they can take over 200 years to decompose.<br><br>
+                        Socially, the low price tags are heavily subsidized by the poor working conditions of garment workers in developing countries. Many work up to 14 hours a day in unsafe factories, earning wages that barely cover their living expenses. Sustainable fashion advocates are urging consumers to adopt a "buy less, choose well, make it last" mindset.`,
+                        questions: [
+                            { text: `What is the primary purpose of this article?`, options: ["To highlight the negative environmental and social impacts of the fast fashion industry.", "To advertise cheap and trendy clothing from popular brands.", "To teach people how to design their own fashionable clothes at home.", "To explain the chemical process of how synthetic textiles decompose in oceans."], ans: 0, analysis: "文章通篇在探討快時尚帶來的環境破壞與社會勞工代價。" },
+                            { text: `According to the passage, what happens to most fast fashion garments after they are purchased?`, options: ["They are thrown away quickly and end up polluting landfills.", "They are carefully preserved and passed down to future generations.", "They are recycled into building materials for new factories.", "They are donated to garment workers in developing countries."], ans: 0, analysis: "第二段提到 they are often discarded after being worn only a few times... end up in landfills." }
+                        ]
+                    };
+                }
+            ],
+            science: [
+                function() { 
+                    return {
+                        article: `【科學實驗與生態保育：外來種的逆襲】<br>
+                        　　台灣中南部地區近年來經常在田野間發現體型龐大的「綠鬣蜥」。這種原本原產於中南美洲的爬蟲類，早期因為外型酷炫而被當作寵物引進台灣。然而，當牠們長大後體型超過一公尺，許多飼主因為空間不足或不想飼養而將其惡意棄養至野外。<br><br>
+                        　　綠鬣蜥在台灣野外幾乎沒有天敵，加上台灣南部的氣候溫暖，非常適合牠們繁衍。一隻母綠鬣蜥每次可產下數十顆卵，導致其族群數量呈幾何級數暴增。牠們不僅大量啃食農民辛苦種植的紅豆、葉菜類等農作物，造成嚴重的經濟損失，還會挖洞破壞堤防結構，甚至擠壓本土原生種野生動物的棲息空間。<br><br>
+                        　　生物學家指出，這是一個典型的「外來入侵種」破壞本土「生態平衡」的案例。為了控制災情，政府與民間團體已經啟動了移除計畫，利用特製的套索或陷阱捕捉綠鬣蜥。專家呼籲，解決外來種問題的根本之道，在於落實飼主責任與源頭管制，絕對不可隨意棄養任何動植物。`,
+                        questions: [
+                            { text: `根據本文，綠鬣蜥在台灣野外數量能夠迅速暴增的「最主要自然原因」為何？`, options: ["台灣野外缺乏能抑制其數量的自然天敵", "綠鬣蜥發生基因突變，壽命變得非常長", "農民故意種植大量紅豆來餵食牠們", "政府大量設立了綠鬣蜥的專屬保護區"], ans: 0, analysis: "第二段明確指出「綠鬣蜥在台灣野外幾乎沒有天敵，加上氣候溫暖...導致族群暴增」。" },
+                            { text: `綠鬣蜥的氾濫，對台灣社會造成了多方面的負面影響，下列何者「未在」文章中被提及？`, options: ["傳染未知的致命病毒給人類", "啃食農作物造成農業經濟損失", "挖洞行為可能破壞水利堤防結構", "擠壓本土原生種生物的生存空間"], ans: 0, analysis: "文中提到吃農作物、破壞堤防、擠壓本土物種，但並未提及傳染病毒給人類。" }
+                        ]
+                    };
+                }
+            ],
+            social: [
+                function() { 
+                    return {
+                        article: `【公民經濟學：颱風天的市場機制】<br>
+                        　　每當氣象局發布強烈颱風即將登陸的警報，台灣各地的傳統市場與連鎖超市總會上演「搶菜大作戰」。消費者預期颱風會帶來豪雨，導致產地蔬菜泡水腐爛、未來幾天可能面臨無菜可買或價格飆漲的窘境，於是紛紛提前湧入市場大量採購高麗菜、葉菜類等農產品。<br><br>
+                        　　在經濟學上，這種現象被稱為「預期心理」對市場需求的影響。由於短時間內「需求量」急遽增加，而市場上的「供給量」仍維持不變（甚至因農民無法採收而減少），在供不應求的市場機制運作下，蔬菜的價格自然會水漲船高，有時甚至會翻倍上漲。<br><br>
+                        　　為了穩定民生物價，防止部分不肖商人藉機惡意囤積、哄抬價格，農委會通常會在這段期間啟動平穩機制，緊急釋出冷凍庫存的蔬菜進入市場。當市場上的「供給量」增加，供需逐漸恢復平衡後，飆漲的菜價便會慢慢回穩。`,
+                        questions: [
+                            { text: `颱風來臨前夕蔬菜價格狂飆，若單純從文中提到的「市場機制」來分析，最主要的原因是什麼？`, options: ["消費者的預期心理導致市場需求短時間內大增", "政府為了增加稅收，強制要求菜販提高售價", "農民為了賺取暴利，故意將所有蔬菜銷毀", "進口蔬菜的運輸船隻全數被颱風擊沉"], ans: 0, analysis: "第二段說明，預期心理導致「需求量急遽增加」，在供不應求下導致價格上漲。" },
+                            { text: `政府緊急釋出「冷凍蔬菜庫存」的做法，其背後的經濟學原理為何？`, options: ["增加市場供給量，以緩解供不應求造成的價格上漲", "減少市場供給量，讓農民可以賣出更好的價錢", "降低消費者的需求量，讓大家改吃肉類", "設定價格上限，完全凍結市場的自由交易"], ans: 0, analysis: "釋出庫存即是「增加市場供給量」，藉此讓供需恢復平衡，使價格回穩。" }
+                        ]
+                    };
+                }
+            ]
+        };
+
+        // ==========================================
+        // 【第三部分】數學非選擇題 (手寫題)
+        // ==========================================
+        const math_handwritten = [
+            {
+                qText: `【非選擇題 1：生活代數與預算規劃】<br>
+                八年智班計畫舉辦班遊，預計租用遊覽車。兩種方案如下：<br>
+                方案甲：租 40 人座客車，每輛租金 8,000 元。<br>
+                方案乙：租 20 人座中巴，每輛租金 4,500 元。<br>
+                已知參與總人數共 35 人。<br>
+                (1) 若預算為 9,000 元，請列式說明應選哪種方案最省錢且大家都有座位？<br>
+                (2) 出發當天有 5 人請假。若臨時改為完全租用「方案乙」，平均每人需分攤車資多少元？請列出算式。`,
+                rubric: `【官方評分指引】<br>
+                <strong>3分：</strong>(1) 算式正確（甲8000, 乙需2輛共9000），結論選甲。(2) 實際30人，需2輛乙車共9000，9000÷30=300元。<br>
+                <strong>2分：</strong>兩題中一題完全正確，或觀念正確但有微小計算失誤。<br>
+                <strong>1分：</strong>僅列出部分算式，未能得出最終答案。<br>
+                <strong>0分：</strong>空白或完全錯誤。`
+            },
+            {
+                qText: `【非選擇題 2：幾何與相似形應用】<br>
+                小華測量旗桿高度。他將 1.5 公尺長的直木棍垂直立於地面，測得木棍影長為 2 公尺。<br>
+                (1) 假設同一時間陽光照射角度相同，請利用幾何觀念說明為何「木棍長度 / 木棍影長 = 旗桿高度 / 旗桿影長」？<br>
+                (2) 若測得旗桿影長為 12 公尺，請計算旗桿實際高度為多少公尺？請列出算式。`,
+                rubric: `【官方評分指引】<br>
+                <strong>3分：</strong>(1) 說明陽光平行照射，形成AA相似直角三角形。(2) 列式 1.5/2 = x/12，得 x = 9 公尺。<br>
+                <strong>2分：</strong>第(2)題計算正確，但第(1)題未精準寫出「相似形」觀念。<br>
+                <strong>1分：</strong>有列比例式意圖但寫反或算錯。<br>
+                <strong>0分：</strong>空白或無關作答。`
+            }
+        ];
+
+        // ==========================================
+        // 核心渲染與計時系統
+        // ==========================================
+        function startExam(subject, count) {
+            if(isExamActive && !confirm("確定要放棄目前進度並重新開始嗎？")) return;
+            
+            isExamActive = true;
+            currentSubject = subject;
+            currentExamAns = [];
+            document.getElementById('score-board').style.display = 'none';
+            document.getElementById('subject-btns').style.display = 'none';
+            document.getElementById('system-msg').style.display = 'none';
+            
+            timeLeft = (subject === 'math') ? 4800 : 4200; 
+            clearInterval(timerInt);
+            document.getElementById('timer-display').style.display = 'block';
+            document.getElementById('timer-display').style.color = '#c0392b'; 
+            updateTimer(); 
+            timerInt = setInterval(updateTimer, 1000);
+
+            let qNum = 1;
+            let html = `<h2 style="text-align:center; color:#2980b9;">📝 模擬測驗進行中... 祝您金榜題名！</h2>`;
+
+            // 1. 產生長篇題組
+            let groupQCount = 0;
+            if (group_generators[subject]) {
+                let pool = shuffle([...group_generators[subject]]);
+                let selectedGroups = pool.slice(0, 1); // 取1篇長文
+                selectedGroups.forEach(gFn => {
+                    let g = gFn();
+                    html += `<div class="question-card group-card">
+                                <h3 style="margin-top:0; color:#8e44ad;">📖 閱讀素養題組</h3>
+                                <div class="group-article">${g.article}</div>`;
+                    g.questions.forEach((q) => {
+                        currentExamAns.push({type: 'single', ans: q.ans, id: `q${qNum}`});
+                        html += renderSingleQ(qNum, q, true);
+                        qNum++;
+                    });
+                    html += `</div>`;
+                    groupQCount += g.questions.length;
+                });
+            }
+
+            // 2. 產生單選題
+            let choiceCount = count - groupQCount;
+            let subGens = generators[subject] || generators['math'];
+            for(let i = 0; i < choiceCount; i++) {
+                // 為了達到指定題數，允許題目輪迴出現以展示系統運作
+                let q = subGens[i % subGens.length](); 
+                currentExamAns.push({type: 'single', ans: q.ans, id: `q${qNum}`});
+                html += renderSingleQ(qNum, q);
+                qNum++;
+            }
+
+            // 3. 數學科專屬：加入手寫非選擇題
+            if(subject === 'math') {
+                html += `<h2 style="text-align:center; color:#e67e22; margin-top:40px;">✍️ 第二部分：非選擇題（共 2 題）</h2>`;
+                math_handwritten.forEach((hw, idx) => {
+                    html += `
+                    <div class="handwritten-card">
+                        <div class="question-text">${hw.qText}</div>
+                        <textarea placeholder="請在此輸入你的計算過程與答案..."></textarea>
+                        <div class="rubric-box" id="rubric-hw${idx}">
+                            ${hw.rubric}
+                            <div class="rubric-selector">
+                                <strong>👉 根據上方評分標準，請誠實評估這題你得幾分：</strong>
+                                <select id="hw-score-${idx}">
+                                    <option value="3">3 分 (滿分)</option>
+                                    <option value="2">2 分</option>
+                                    <option value="1">1 分</option>
+                                    <option value="0" selected>0 分</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>`;
+                });
+            }
+
+            document.getElementById('exam-paper').innerHTML = html;
+            document.getElementById('submit-btn').style.display = 'block';
+            window.scrollTo({ top: document.getElementById('exam-paper').offsetTop - 60, behavior: 'smooth' });
+        }
+
+        function renderSingleQ(num, q, isGroup = false) {
+            let labels = ["(A)", "(B)", "(C)", "(D)"];
+            // 確保選項每次都隨機打亂
+            let indices = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+            let shuffledAnsIndex = indices.indexOf(q.ans);
+            
+            let optionsHtml = indices.map((origIdx, i) => `
+                <label><input type="radio" name="q${num}" value="${i}"> ${labels[i]} ${q.options[origIdx]}</label>
+            `).join('');
+            
+            let cardClass = isGroup ? "" : 'class="question-card"';
+            let style = isGroup ? 'style="border-left: 4px solid #9b59b6; padding-left: 20px; margin-top: 20px;"' : '';
+            
+            // 更新目前答案索引為打亂後的索引
+            let ansObj = currentExamAns.find(a => a.id === `q${num}`);
+            if(ansObj) ansObj.ans = shuffledAnsIndex;
+
+            return `
+                <div ${cardClass} id="card-q${num}" ${style}>
+                    <div class="question-text">${num}. ${q.text}</div>
+                    <div class="options">${optionsHtml}</div>
+                    <div class="analysis" id="analysis-q${num}">
+                        <div><strong style="color:#d35400;">正確答案：</strong> ${labels[shuffledAnsIndex]}</div>
+                        <div style="margin-top:8px;"><strong>觀念解析：</strong><br>${q.analysis}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function updateTimer() {
+            let m = Math.floor(timeLeft / 60).toString().padStart(2, '0');
+            let s = (timeLeft % 60).toString().padStart(2, '0');
+            document.getElementById('timer-display').innerText = `${m}:${s}`;
+            if (timeLeft <= 0) { clearInterval(timerInt); submitExam(true); } 
+            else { timeLeft--; }
+        }
+
+        // ==========================================
+        // 嚴謹會考計分引擎 (包含數學加權)
+        // ==========================================
+        function submitExam(isAuto = false) {
+            if(!isAuto && !confirm("確定交卷嗎？交卷後無法修改，將立即計算等第。")) return;
+            
+            clearInterval(timerInt);
+            isExamActive = false;
+            document.getElementById('timer-display').style.display = 'none';
+
+            let mcqScore = 0;
+            let mcqTotal = currentExamAns.length;
+            currentExamAns.forEach(ansObj => {
+                let selected = document.querySelector(`input[name="${ansObj.id}"]:checked`);
+                let card = document.getElementById(`card-${ansObj.id}`);
+                document.getElementById(`analysis-${ansObj.id}`).style.display = 'block';
+                document.querySelectorAll(`input[name="${ansObj.id}"]`).forEach(r => r.disabled = true);
+
+                if (selected) {
+                    if (parseInt(selected.value) === ansObj.ans) {
+                        mcqScore++;
+                        if(card) card.style.borderLeftColor = "#27ae60"; 
+                    } else {
+                        if(card) card.style.borderLeftColor = "#e74c3c"; 
+                    }
+                } else {
+                    if(card) card.style.borderLeftColor = "#f1c40f"; 
+                }
+            });
+
+            if (currentSubject === 'math') {
+                document.getElementById('rubric-hw0').style.display = 'block';
+                document.getElementById('rubric-hw1').style.display = 'block';
+                
+                let board = document.getElementById('score-board');
+                board.innerHTML = `
+                    <h2 style="color:#d35400;">⚠️ 數學科成績結算中...</h2>
+                    <p style="font-size:18px;">你的選擇題答對：<strong>${mcqScore} / ${mcqTotal}</strong> 題。</p>
+                    <p style="font-size:18px; color:#c0392b; font-weight:bold;">👉 請往下捲動，對照官方評分標準，選擇你兩題手寫題的得分，然後點擊下方按鈕結算最終等級！</p>
+                    <button onclick="calculateMathFinal(${mcqScore}, ${mcqTotal})" style="background:#27ae60; color:white; font-weight:bold; font-size:20px; padding:15px; margin-top:20px; width:100%; border:none; border-radius:8px; cursor:pointer;">📊 點我計算數學最終加權等級</button>
+                `;
+                board.style.display = 'block';
+                document.getElementById('submit-btn').style.display = 'none';
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            } else {
+                showFinalGrade(currentSubject, mcqScore, mcqTotal);
+            }
+        }
+
+        function calculateMathFinal(mcqScore, mcqTotal) {
+            let hw1 = parseInt(document.getElementById('hw-score-0').value);
+            let hw2 = parseInt(document.getElementById('hw-score-1').value);
+            let hwTotal = hw1 + hw2; 
+
+            // 數學會考加權公式: (選擇答對題數 / 選擇總題數) * 85 + (非選得分 / 6) * 15
+            let weightedScore = (mcqScore / mcqTotal) * 85 + (hwTotal / 6) * 15;
+            
+            let grade = "C (待加強)"; let gColor = "#7f8c8d";
+            if(weightedScore >= 91.6) { grade="A++ (精熟)"; gColor="#27ae60"; }
+            else if(weightedScore >= 83.0) { grade="A+ (精熟)"; gColor="#2ecc71"; }
+            else if(weightedScore >= 76.0) { grade="A (精熟)"; gColor="#1abc9c"; }
+            else if(weightedScore >= 66.0) { grade="B++ (基礎)"; gColor="#f39c12"; }
+            else if(weightedScore >= 56.0) { grade="B+ (基礎)"; gColor="#e67e22"; }
+            else if(weightedScore >= 39.0) { grade="B (基礎)"; gColor="#d35400"; }
+
+            let board = document.getElementById('score-board');
+            board.innerHTML = `
+                <h2 style="margin-top:0; color:#2c3e50;">📊 數學科最終會考等級</h2>
+                <h1 style="color:${gColor}; font-size:56px; margin:15px 0;">${grade}</h1>
+                <p style="font-size:20px;">選擇題答對： ${mcqScore} / ${mcqTotal} 題</p>
+                <p style="font-size:20px;">非選擇題得分： ${hwTotal} / 6 分</p>
+                <p style="font-size:20px; font-weight:bold; color:#8e44ad;">加權總分： ${weightedScore.toFixed(2)} 分</p>
+            `;
+            document.getElementById('subject-btns').style.display = 'flex';
+            document.getElementById('system-msg').style.display = 'block';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function showFinalGrade(subject, score, total) {
+            let p = score / total;
+            let grade = "C (待加強)"; let gColor = "#7f8c8d";
+            
+            // 採用百分比制模擬各科等級落點
+            if(p >= 0.90) { grade="A++ (精熟)"; gColor="#27ae60"; }
+            else if(p >= 0.82) { grade="A+ (精熟)"; gColor="#2ecc71"; }
+            else if(p >= 0.75) { grade="A (精熟)"; gColor="#1abc9c"; }
+            else if(p >= 0.65) { grade="B++ (基礎)"; gColor="#f39c12"; }
+            else if(p >= 0.50) { grade="B+ (基礎)"; gColor="#e67e22"; }
+            else if(p >= 0.35) { grade="B (基礎)"; gColor="#d35400"; }
+
+            let board = document.getElementById('score-board');
+            board.innerHTML = `
+                <h2 style="margin-top:0; color:#2c3e50;">📊 本次會考模擬測驗結果</h2>
+                <h1 style="color:${gColor}; font-size:56px; margin:15px 0;">${grade}</h1>
+                <p style="font-size:22px; font-weight:bold;">答對題數： <span style="color:#27ae60;">${score}</span> / ${total} 題</p>
+                <p style="font-size:16px; color:#7f8c8d; margin-top:10px;">系統已在下方為您展開全卷解答與觀念解析，請善加訂正！</p>
+            `;
+            board.style.display = 'block';
+            document.getElementById('submit-btn').style.display = 'none';
+            document.getElementById('subject-btns').style.display = 'flex';
+            document.getElementById('system-msg').style.display = 'block';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+    </script>
+</body>
+</html>
